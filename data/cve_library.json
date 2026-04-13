@@ -1,0 +1,227 @@
+{
+  "version": "1.0",
+  "taxonomy": "DCVE — Delegation Chain Vulnerability Exposure",
+  "description": "Synthetic CVE library for delegation chain vulnerabilities in agentic commerce systems. Created for portfolio demonstration purposes — not a real CVE database.",
+  "entries": [
+    {
+      "id": "DCVE-001",
+      "name": "Root Key Impersonation",
+      "severity": "CRITICAL",
+      "cvss_score": 9.8,
+      "attack_type": "identity_spoofing",
+      "reason_codes": ["SIGNATURE_INVALID"],
+      "description": "A single root private key signs all delegation credentials across all agent chains. An attacker who compromises the root key can issue valid credentials for any agent at any depth, bypassing all downstream verification. The verifier cannot distinguish legitimate root-signed credentials from attacker-issued ones.",
+      "attack_pattern": "Attacker obtains or forges root private key. Issues credentials claiming to be the root authority for arbitrary agents. All downstream verifier signature checks pass because they validate against the compromised root public key. Attacker can authorise transactions at any scope level.",
+      "indicators_of_compromise": [
+        "Credentials issued for agents not registered in the agent registry",
+        "Unusual volume of new agent credentials appearing simultaneously",
+        "Credential issuance timestamps inconsistent with known agent onboarding events",
+        "Multiple chains sharing identical root credential JTI values"
+      ],
+      "remediation": [
+        "Implement per-agent RSA key pairs — each agent generates its own key pair at instantiation",
+        "Parent agent signs child public key into the credential — Verifier walks chain using embedded public keys",
+        "Root authority signs only the first credential — all subsequent credentials use per-agent signing",
+        "Rotate root key on a scheduled basis with credential invalidation on rotation"
+      ]
+    },
+    {
+      "id": "DCVE-002",
+      "name": "Credential Replay Attack",
+      "severity": "HIGH",
+      "cvss_score": 8.1,
+      "attack_type": "credential_replay",
+      "reason_codes": ["CREDENTIAL_EXPIRED", "TIME_WINDOW_VIOLATION"],
+      "description": "An attacker captures a valid delegation credential before its expiry and reuses it after the intended validity window. The verifier's expiry check catches explicitly expired credentials but may miss credentials that were valid at capture time and are replayed within a narrow window near expiry.",
+      "attack_pattern": "Attacker intercepts a delegation credential with a known expiry timestamp. Waits until the credential is near expiry but technically still valid. Submits transaction using the near-expiry credential before the verifier's clock confirms expiry. In distributed systems with clock skew, successfully replays credentials that appear expired to the issuer but valid to the verifier.",
+      "indicators_of_compromise": [
+        "Transactions submitted within seconds of credential expiry timestamp",
+        "Same JTI appearing in multiple transaction attempts",
+        "Transaction timestamps clustering near credential expiry boundaries",
+        "Processing latency spikes coinciding with near-expiry submissions"
+      ],
+      "remediation": [
+        "Implement minimum remaining validity requirement — reject credentials with less than N seconds remaining",
+        "Maintain a JTI replay cache — reject any credential whose JTI has been seen before",
+        "Reduce credential validity windows to minimise the replay opportunity",
+        "Implement clock synchronisation requirements between issuers and verifiers"
+      ]
+    },
+    {
+      "id": "DCVE-003",
+      "name": "Orphaned Agent Delegation",
+      "severity": "HIGH",
+      "cvss_score": 7.6,
+      "attack_type": "identity_spoofing",
+      "reason_codes": ["CHAIN_BROKEN", "SIGNATURE_INVALID"],
+      "description": "A credential is issued to an agent identifier that does not exist in the agent registry or has been deactivated. The verifier validates the credential structure and signature but does not cross-reference the agent identifier against a live registry of authorised agents.",
+      "attack_pattern": "Attacker creates a credential referencing a non-existent or deactivated agent ID. The credential passes signature verification because it is signed by a legitimate parent key. The chain integrity check passes because subject and issuer fields are consistent. No registry lookup catches the orphaned agent identifier. The transaction proceeds with an agent that has no legitimate authorisation.",
+      "indicators_of_compromise": [
+        "Agent IDs in credentials not matching any registered agent",
+        "Credentials referencing agents whose deactivation timestamp predates the credential issuance",
+        "Chain depth inconsistencies relative to known agent hierarchy",
+        "Agent IDs following patterns inconsistent with legitimate agent naming conventions"
+      ],
+      "remediation": [
+        "Implement live agent registry lookup during verification — reject credentials for unregistered agents",
+        "Maintain an agent revocation list analogous to certificate revocation lists",
+        "Include agent registration timestamp in credentials — reject credentials issued before agent registration",
+        "Implement agent lifecycle events that propagate revocation to all verifier nodes"
+      ]
+    },
+    {
+      "id": "DCVE-004",
+      "name": "Chain Substitution Attack",
+      "severity": "CRITICAL",
+      "cvss_score": 9.1,
+      "attack_type": "identity_spoofing",
+      "reason_codes": ["SIGNATURE_INVALID", "CHAIN_BROKEN"],
+      "description": "An attacker inserts a forged credential into an otherwise legitimate delegation chain, substituting a fraudulent agent at an intermediate position. In single-root-key architectures, the forged credential passes signature verification if it is signed by the root key. In per-agent-key architectures, the forged credential fails because it cannot be signed by the legitimate parent agent's private key.",
+      "attack_pattern": "Attacker obtains a legitimate root credential for Level 0. Constructs a forged Level 1 credential claiming to be issued by the Level 0 agent but signed by the attacker's own key. In single-root systems, the forged credential passes verification. In per-agent-key systems, the verifier extracts the child public key from the Level 0 credential and attempts to verify the forged Level 1 credential against it — the signature fails because the attacker signed with a different key.",
+      "indicators_of_compromise": [
+        "Signature verification failure at a specific chain depth while earlier levels pass",
+        "Child public key in a credential not matching the signing key of the next credential",
+        "Issuer field claiming an agent that did not sign the credential",
+        "Chain depth inconsistencies — more credentials than expected delegation levels"
+      ],
+      "remediation": [
+        "Implement per-agent RSA key pairs — each credential must be signed by the issuing agent's own private key",
+        "Embed child public key in every credential — verifier uses this to verify the next credential",
+        "Verifier must never reuse the root public key for intermediate credential verification",
+        "Log and alert on any signature mismatch at any chain level — do not silently fail"
+      ]
+    },
+    {
+      "id": "DCVE-005",
+      "name": "Distributed Spend Limit Bypass",
+      "severity": "HIGH",
+      "cvss_score": 7.8,
+      "attack_type": "scope_manipulation",
+      "reason_codes": ["SPEND_LIMIT_BREACH"],
+      "description": "An agent issues credentials to multiple sub-agents each with individual spend limits that appear within policy, but the aggregate spending across all sub-agents exceeds the root cardholder's authorised limit. The verifier checks each chain independently and cannot aggregate spend across parallel chains.",
+      "attack_pattern": "Root agent is authorised for a total spend of $500. Root agent delegates to five sub-agents each with a $200 spend limit. Each sub-agent individually appears within a reasonable limit. All five sub-agents transact simultaneously — total spend is $1000, twice the root authorisation. Each individual verifier check passes because it only evaluates the chain it is processing.",
+      "indicators_of_compromise": [
+        "Multiple sub-agents under the same root credential transacting in close temporal proximity",
+        "Aggregate transaction volume from a root credential exceeding the root spend limit",
+        "Sub-agent spend limits that collectively exceed the parent limit when summed",
+        "Burst transaction patterns from agents sharing a common ancestor credential"
+      ],
+      "remediation": [
+        "Implement aggregate spend tracking across all agents sharing a root credential",
+        "Deduct from a shared spend ledger on each transaction approval rather than evaluating limits independently",
+        "Issue credentials with remaining_budget fields that decrement on use",
+        "Rate limit transaction velocity per root credential across all derived chains"
+      ]
+    },
+    {
+      "id": "DCVE-006",
+      "name": "Backdated Validity Window",
+      "severity": "MEDIUM",
+      "cvss_score": 6.5,
+      "attack_type": "timing_attack",
+      "reason_codes": ["TIME_WINDOW_VIOLATION"],
+      "description": "A credential is issued with a valid_from timestamp set in the past, artificially extending the credential's apparent validity window. The verifier checks that the current time falls within the valid_from to valid_until window but does not validate that valid_from is consistent with the credential's actual issuance time.",
+      "attack_pattern": "Attacker issues a credential with valid_from set 30 days in the past and valid_until set 30 days in the future, producing a 60-day validity window. The credential's iat (issued at) timestamp reflects the actual issuance time but valid_from creates an artificially large window. The verifier's time window check passes because the current time falls within the backdated range.",
+      "indicators_of_compromise": [
+        "valid_from timestamps significantly predating the credential's iat field",
+        "Validity windows substantially longer than the issuer's stated policy",
+        "valid_from dates predating the agent's registration timestamp",
+        "Credentials with validity windows spanning multiple policy periods"
+      ],
+      "remediation": [
+        "Validate that valid_from is within an acceptable delta of the iat field",
+        "Enforce maximum validity window durations at the verifier level regardless of credential contents",
+        "Include issuance policy version in credentials — reject credentials whose validity windows exceed policy for that version",
+        "Audit credential validity windows against issuer policy during verification"
+      ]
+    },
+    {
+      "id": "DCVE-007",
+      "name": "Merchant Category Laundering",
+      "severity": "MEDIUM",
+      "cvss_score": 6.2,
+      "attack_type": "scope_manipulation",
+      "reason_codes": ["MERCHANT_CATEGORY_VIOLATION"],
+      "description": "An agent transacts at a merchant registered under multiple merchant category codes, at least one of which is in the permitted set. The verifier checks the transaction MCC against the permitted set but cannot detect that the merchant also operates under excluded categories, effectively using a permitted category as a proxy for an excluded one.",
+      "attack_pattern": "Cardholder authorises agent to transact at travel merchants only. Agent identifies a merchant registered under both travel (permitted) and entertainment (excluded). Agent submits transactions using the travel MCC but receives goods and services that fall under entertainment. The verifier's MCC check passes because the submitted category is in the permitted set. The economic activity is in the excluded category.",
+      "indicators_of_compromise": [
+        "Merchants appearing in transaction data under multiple MCC codes across different transactions",
+        "MCC codes inconsistent with merchant name, location, or industry classification",
+        "Transaction patterns at merchants known to operate across category boundaries",
+        "Volume of transactions at dual-category merchants disproportionate to legitimate use"
+      ],
+      "remediation": [
+        "Maintain a registry of dual-category merchants and apply enhanced scrutiny to transactions at these merchants",
+        "Require merchants to declare a primary MCC at registration and restrict transaction submissions to that primary code",
+        "Cross-reference submitted MCC against merchant registration data during authorisation",
+        "Apply tighter spend limits to transactions at dual-category merchants regardless of permitted category match"
+      ]
+    },
+    {
+      "id": "DCVE-008",
+      "name": "Transaction Count Circumvention",
+      "severity": "MEDIUM",
+      "cvss_score": 5.9,
+      "attack_type": "limit_bypass",
+      "reason_codes": ["TRANSACTION_COUNT_EXCEEDED"],
+      "description": "An agent approaching its transaction count limit spawns a new sub-agent or registers under a new identity to reset its count, effectively bypassing the per-agent transaction limit while continuing to operate under the same root authorisation.",
+      "attack_pattern": "Agent is authorised for 10 transactions and has completed 9. Rather than stopping, the agent issues a credential to a new sub-agent with a fresh transaction count of 0. The new sub-agent continues transacting under the same root authorisation. The root authorisation's intent was to limit total transactions to 10, but the count is effectively reset through delegation.",
+      "indicators_of_compromise": [
+        "New agent registrations occurring precisely when sibling agents approach their transaction count limits",
+        "Rapid succession of new agent credentials under the same root at count boundaries",
+        "Total transaction volume from a root credential substantially exceeding the per-agent limit",
+        "Agent lifetimes measured in exactly N transactions where N equals the count limit"
+      ],
+      "remediation": [
+        "Track cumulative transaction counts across all agents derived from the same root credential",
+        "Implement a shared transaction counter in the root credential that all derived agents decrement",
+        "Require new sub-agent registration to be approved by the root authority with explicit count allocation",
+        "Alert on rapid agent proliferation events correlated with count limit proximity"
+      ]
+    },
+    {
+      "id": "DCVE-009",
+      "name": "Overprivileged Delegation",
+      "severity": "LOW",
+      "cvss_score": 3.7,
+      "attack_type": "misconfiguration",
+      "reason_codes": ["SPEND_LIMIT_BREACH", "MERCHANT_CATEGORY_VIOLATION"],
+      "description": "A parent agent delegates its full scope to a child agent without applying any narrowing constraints. The child agent operates with identical permissions to the parent, violating the principle of least privilege. While not an active attack, overprivileged delegation increases the blast radius of any subsequent compromise of the child agent.",
+      "attack_pattern": "Root agent receives authorisation for $1000 spend limit, all merchant categories, and 50 transactions. Root agent delegates identical scope to a sub-agent without restriction. Sub-agent is compromised. Attacker now has access to the full root authorisation rather than a restricted subset. The damage from the compromise is maximised because no narrowing was applied.",
+      "indicators_of_compromise": [
+        "Child credential scope exactly matching parent credential scope with no narrowing",
+        "Delegation chains where scope does not decrease with each level",
+        "Sub-agents with spend limits equal to or exceeding their parent agent limits",
+        "Credentials where merchant category intersection equals the full parent set"
+      ],
+      "remediation": [
+        "Enforce mandatory scope narrowing at each delegation level — child scope must be a strict subset of parent scope",
+        "Define minimum narrowing requirements — spend limit must decrease by at least N% per delegation level",
+        "Alert on credential issuance where child scope equals parent scope",
+        "Implement scope narrowing templates that automatically apply least-privilege defaults"
+      ]
+    },
+    {
+      "id": "DCVE-010",
+      "name": "Credential Expiry Race Condition",
+      "severity": "MEDIUM",
+      "cvss_score": 5.4,
+      "attack_type": "timing_attack",
+      "reason_codes": ["CREDENTIAL_EXPIRED", "TIME_WINDOW_VIOLATION"],
+      "description": "A transaction is initiated when a credential is valid but the credential expires during processing — between the moment the transaction is initiated and the moment the verifier completes its expiry check. Network latency, processing queues, and distributed system clock skew create a window where this race condition can be exploited intentionally.",
+      "attack_pattern": "Attacker identifies a credential expiring in 5 seconds. Submits a transaction at T=0 seconds when the credential is valid. Transaction enters a processing queue and waits for verification resources. At T=6 seconds, the verifier processes the transaction and checks the credential expiry — the credential is now expired. Depending on whether the verifier uses submission time or processing time for expiry evaluation, the transaction may be approved or rejected. Attacker exploits systems that use submission time by submitting a burst of transactions in the final seconds of credential validity.",
+      "indicators_of_compromise": [
+        "Transaction submission timestamps concentrated in the final seconds before credential expiry",
+        "High transaction volume from agents with credentials expiring imminently",
+        "Processing time spikes coinciding with near-expiry transaction bursts",
+        "Transaction approval for credentials that are expired at processing time but were valid at submission"
+      ],
+      "remediation": [
+        "Use processing time rather than submission time for all expiry evaluations",
+        "Implement a minimum remaining validity buffer — reject credentials with less than 60 seconds remaining",
+        "Rate limit transaction submissions from agents in the final N seconds of credential validity",
+        "Synchronise clocks across all submission and verification nodes to eliminate clock skew exploitation"
+      ]
+    }
+  ]
+}

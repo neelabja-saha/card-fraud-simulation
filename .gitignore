@@ -1,0 +1,10 @@
+.env
+__pycache__/
+*.pyc
+*.pyo
+keys/
+benchmark_dataset.json
+roc_curve_data.json
+vulnerability_ranking.json
+*.faiss
+.DS_Store

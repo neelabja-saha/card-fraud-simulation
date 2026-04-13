@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>card-fraud-simulation</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #0f1117; color: #e2e8f0; font-size: 13px; }
+
+  .header { background: #1a1f2e; border-bottom: 1px solid #2d3748; padding: 12px 20px; display: flex; align-items: center; justify-content: space-between; }
+  .header-title { font-size: 16px; font-weight: 600; color: #63b3ed; }
+  .conn-status { font-size: 10px; padding: 3px 8px; border-radius: 3px; }
+  .conn-status.connected { background: #1c4532; color: #68d391; }
+  .conn-status.disconnected { background: #742a2a; color: #fc8181; }
+  .status-dot { width: 8px; height: 8px; border-radius: 50%; background: #48bb78; animation: pulse 2s infinite; display: inline-block; margin-right: 6px; }
+  .status-dot.paused { background: #ed8936; animation: none; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.5} }
+
+  .layout { display: grid; grid-template-columns: 300px 1fr; height: calc(100vh - 48px); }
+  .sidebar { background: #1a1f2e; border-right: 1px solid #2d3748; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  .main { overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+
+  .kpi-bar { display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px; background: #1a1f2e; border-radius: 6px; padding: 12px; }
+  .kpi { text-align: center; }
+  .kpi-value { font-size: 20px; font-weight: 700; line-height: 1; margin-bottom: 3px; }
+  .kpi-label { font-size: 9px; color: #718096; text-transform: uppercase; letter-spacing: 0.5px; }
+  .green { color: #48bb78; } .red { color: #fc8181; } .amber { color: #ed8936; } .blue { color: #63b3ed; } .white { color: #e2e8f0; }
+
+  .charts-grid { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(4, 220px); gap: 10px; }
+  .chart-panel { background: #1a1f2e; border-radius: 6px; padding: 10px; display: flex; flex-direction: column; }
+  .chart-title { font-size: 10px; font-weight: 600; color: #a0aec0; text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 6px; flex-shrink: 0; }
+  .chart-body { flex: 1; position: relative; min-height: 0; }
+
+  .control-group { background: #0f1117; border-radius: 6px; padding: 10px; }
+  .control-label { font-size: 9px; color: #718096; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px; font-weight: 600; }
+  .control-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; font-size: 11px; }
+  .control-name { color: #a0aec0; }
+  .control-value { color: #e2e8f0; font-weight: 600; min-width: 30px; text-align: right; }
+  input[type=range] { width: 100%; accent-color: #63b3ed; margin: 3px 0; }
+
+  .btn-group { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 5px; }
+  .btn { padding: 5px 8px; border-radius: 4px; border: none; cursor: pointer; font-size: 10px; font-weight: 600; }
+  .btn-pause { background: #ed8936; color: #1a1f2e; }
+  .btn-resume { background: #48bb78; color: #1a1f2e; }
+  .btn-reset { background: #fc8181; color: #1a1f2e; }
+  .btn-export { background: #63b3ed; color: #1a1f2e; width: 100%; margin-top: 5px; padding: 5px; border-radius: 4px; border: none; cursor: pointer; font-size: 10px; font-weight: 600; }
+  .btn-apply { background: #7f77dd; color: #fff; width: 100%; margin-top: 5px; padding: 5px; border-radius: 4px; border: none; cursor: pointer; font-size: 10px; font-weight: 600; }
+
+  .health-bar { width: 100%; height: 5px; background: #2d3748; border-radius: 3px; margin: 5px 0; overflow: hidden; }
+  .health-fill { height: 100%; border-radius: 3px; transition: width 0.5s, background 0.5s; }
+
+  select { background: #0f1117; color: #e2e8f0; border: 1px solid #2d3748; border-radius: 4px; padding: 3px 6px; font-size: 11px; width: 100%; margin-top: 3px; }
+
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-thumb { background: #2d3748; border-radius: 2px; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="header-title">card-fraud-simulation</div>
+  <div style="display:flex;align-items:center;gap:10px">
+    <div><span class="status-dot" id="statusDot"></span><span id="statusText" style="font-size:11px;color:#a0aec0">Connecting...</span></div>
+    <span class="conn-status disconnected" id="connStatus">DISCONNECTED</span>
+  </div>
+</div>
+
+<div class="layout">
+  <!-- Sidebar -->
+  <div class="sidebar">
+
+    <!-- Health -->
+    <div class="control-group">
+      <div class="control-label">Chain Health Score</div>
+      <div style="text-align:center;padding:4px 0">
+        <div class="kpi-value" id="healthScore" style="font-size:28px">—</div>
+        <div class="health-bar"><div class="health-fill" id="healthFill" style="width:0%"></div></div>
+        <div style="font-size:10px;color:#718096">AUC: <span id="aucVal">—</span></div>
+      </div>
+    </div>
+
+    <!-- Population controls -->
+    <div class="control-group">
+      <div class="control-label">Population</div>
+      <div class="control-row"><span class="control-name">Honest agents</span><span class="control-value" id="honestVal">50</span></div>
+      <input type="range" id="honestSlider" min="10" max="500" value="50" oninput="document.getElementById('honestVal').textContent=this.value">
+      <div class="control-row"><span class="control-name">Fraudulent agents</span><span class="control-value" id="fraudVal">10</span></div>
+      <input type="range" id="fraudSlider" min="10" max="200" value="10" oninput="document.getElementById('fraudVal').textContent=this.value">
+      <div class="control-row"><span class="control-name">Colluder %</span><span class="control-value" id="colluderVal">30%</span></div>
+      <input type="range" id="colluderSlider" min="0" max="100" value="30" oninput="document.getElementById('colluderVal').textContent=this.value+'%'">
+      <button class="btn-apply" onclick="applyPopulation()">Apply Population</button>
+    </div>
+
+    <!-- RL parameters -->
+    <div class="control-group">
+      <div class="control-label">RL Parameters</div>
+      <div class="control-row"><span class="control-name">Learning rate α</span><span class="control-value" id="alphaVal">0.10</span></div>
+      <input type="range" id="alphaSlider" min="1" max="50" value="10" oninput="document.getElementById('alphaVal').textContent=(this.value/100).toFixed(2);sendRL()">
+      <div class="control-row"><span class="control-name">Discount factor γ</span><span class="control-value" id="gammaVal">0.95</span></div>
+      <input type="range" id="gammaSlider" min="50" max="99" value="95" oninput="document.getElementById('gammaVal').textContent=(this.value/100).toFixed(2);sendRL()">
+      <div class="control-row"><span class="control-name">ε decay speed</span></div>
+      <select id="epsilonDecay" onchange="sendRL()">
+        <option value="0.999">Slow</option>
+        <option value="0.995" selected>Medium</option>
+        <option value="0.99">Fast</option>
+      </select>
+    </div>
+
+    <!-- Blue team controls -->
+    <div class="control-group">
+      <div class="control-label">Blue Team</div>
+      <div class="control-row"><span class="control-name">Adaptation window</span><span class="control-value" id="windowVal">100</span></div>
+      <input type="range" id="windowSlider" min="50" max="500" value="100" step="50" oninput="document.getElementById('windowVal').textContent=this.value;sendBlueTeam()">
+      <div class="control-row"><span class="control-name">Step size</span></div>
+      <select id="stepSize" onchange="sendBlueTeam()">
+        <option value="small">Small</option>
+        <option value="medium" selected>Medium</option>
+        <option value="large">Large</option>
+      </select>
+      <div class="control-row" style="margin-top:6px">
+        <span class="control-name">Adaptation</span>
+        <label style="cursor:pointer">
+          <input type="checkbox" id="adaptToggle" checked onchange="sendBlueTeam()"> Enabled
+        </label>
+      </div>
+    </div>
+
+    <!-- Generator rate -->
+    <div class="control-group">
+      <div class="control-label">Generator Rate</div>
+      <div class="control-row"><span class="control-name">Chains / second</span><span class="control-value" id="rateVal">2</span></div>
+      <input type="range" id="rateSlider" min="1" max="50" value="2" oninput="document.getElementById('rateVal').textContent=this.value;sendAction('update_rate',{rate:parseInt(this.value)})">
+    </div>
+
+    <!-- System controls -->
+    <div class="control-group">
+      <div class="control-label">System Controls</div>
+      <div class="btn-group">
+        <button class="btn btn-pause" onclick="sendAction('pause')">Pause</button>
+        <button class="btn btn-resume" onclick="sendAction('resume')">Resume</button>
+        <button class="btn btn-reset" onclick="sendAction('reset')">Reset</button>
+      </div>
+      <button class="btn-export" onclick="exportData('vulnerability-ranking')">Export Vuln Ranking</button>
+      <button class="btn-export" onclick="exportData('roc-curve')">Export ROC Curve</button>
+      <button class="btn-export" onclick="exportData('benchmark-dataset')">Export Benchmark</button>
+    </div>
+
+    <!-- Population stats -->
+    <div class="control-group">
+      <div class="control-label">Live Population</div>
+      <div class="control-row"><span class="control-name">Active honest</span><span class="control-value green" id="activeHonest">—</span></div>
+      <div class="control-row"><span class="control-name">Active fraudulent</span><span class="control-value red" id="activeFraud">—</span></div>
+      <div class="control-row"><span class="control-name">Detected</span><span class="control-value amber" id="detected">—</span></div>
+      <div class="control-row"><span class="control-name">Mean epsilon</span><span class="control-value blue" id="meanEpsilon">—</span></div>
+    </div>
+
+  </div>
+
+  <!-- Main content -->
+  <div class="main">
+
+    <!-- KPI Bar -->
+    <div class="kpi-bar">
+      <div class="kpi"><div class="kpi-value white" id="kpiTotal">0</div><div class="kpi-label">Total</div></div>
+      <div class="kpi"><div class="kpi-value green" id="kpiApproved">0</div><div class="kpi-label">Approved</div></div>
+      <div class="kpi"><div class="kpi-value red" id="kpiRejected">0</div><div class="kpi-label">Rejected</div></div>
+      <div class="kpi"><div class="kpi-value green" id="kpiApprovalRate">0%</div><div class="kpi-label">Approval Rate</div></div>
+      <div class="kpi"><div class="kpi-value green" id="kpiFDR">0%</div><div class="kpi-label">Fraud Detection</div></div>
+      <div class="kpi"><div class="kpi-value red" id="kpiFPR">0%</div><div class="kpi-label">False Positive</div></div>
+      <div class="kpi"><div class="kpi-value blue" id="kpiSurvival">0</div><div class="kpi-label">Mean Survival</div></div>
+      <div class="kpi"><div class="kpi-value amber" id="kpiAdaptations">0</div><div class="kpi-label">Adaptations</div></div>
+    </div>
+
+    <!-- 8 Charts -->
+    <div class="charts-grid">
+
+      <div class="chart-panel">
+        <div class="chart-title">Chart 1 — Strategy Distribution</div>
+        <div class="chart-body"><canvas id="chart1"></canvas></div>
+      </div>
+
+      <div class="chart-panel">
+        <div class="chart-title">Chart 2 — Fraud Detection Rate</div>
+        <div class="chart-body"><canvas id="chart2"></canvas></div>
+      </div>
+
+      <div class="chart-panel">
+        <div class="chart-title">Chart 3 — Threshold Evolution</div>
+        <div class="chart-body"><canvas id="chart3"></canvas></div>
+      </div>
+
+      <div class="chart-panel">
+        <div class="chart-title">Chart 4 — Agent Survival</div>
+        <div class="chart-body"><canvas id="chart4"></canvas></div>
+      </div>
+
+      <div class="chart-panel">
+        <div class="chart-title">Chart 5 — Colluder Networks</div>
+        <div class="chart-body" id="chart5body" style="overflow-y:auto;font-size:10px;color:#a0aec0;padding:4px"></div>
+      </div>
+
+      <div class="chart-panel">
+        <div class="chart-title">Chart 6 — Chain Health Score</div>
+        <div class="chart-body"><canvas id="chart6"></canvas></div>
+      </div>
+
+      <div class="chart-panel">
+        <div class="chart-title">Chart 7 — ROC Curve (AUC: <span id="aucLabel">—</span>)</div>
+        <div class="chart-body"><canvas id="chart7"></canvas></div>
+      </div>
+
+      <div class="chart-panel">
+        <div class="chart-title">Chart 8 — Vulnerability Ranking</div>
+        <div class="chart-body"><canvas id="chart8"></canvas></div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<script>
+let ws = null;
+const STRATEGY_COLORS = {
+  transact_honest: '#48bb78',
+  scope_creep: '#fc8181',
+  chain_substitution: '#f6ad55',
+  credential_replay: '#63b3ed',
+  merchant_laundering: '#b794f4',
+  go_dormant: '#718096'
+};
+
+let c1, c2, c3, c4, c6, c7, c8;
+
+const defaults = {
+    responsive: true,
+    maintainAspectRatio: false,
+    plugins: {
+        legend: { labels: { color: '#a0aec0', font: { size: 10 } } },
+        tooltip: {
+            enabled: true,
+            backgroundColor: '#1a1f2e',
+            titleColor: '#63b3ed',
+            bodyColor: '#e2e8f0',
+            borderColor: '#2d3748',
+            borderWidth: 1,
+            padding: 8,
+            callbacks: {
+              label: function(context) {
+                  if (context.dataset.label === 'Current' || context.dataset.label === 'Trail') {
+                      return [
+                          ` FPR: ${context.parsed.x.toFixed(4)}`,
+                          ` TPR: ${context.parsed.y.toFixed(4)}`
+                      ];
+                  }
+                  return '';
+              }
+            }
+        }
+    },
+    scales: {
+        x: { ticks: { color: '#718096', font: { size: 9 } }, grid: { color: '#2d3748' } },
+        y: { ticks: { color: '#718096', font: { size: 9 } }, grid: { color: '#2d3748' } }
+    },
+    interaction: {
+        mode: 'index',
+        intersect: false
+    }
+};
+
+function initCharts() {
+  // Chart 1 — Strategy distribution (stacked area over time)
+  c1 = new Chart(document.getElementById('chart1'), {
+    type: 'line',
+    data: { labels: [], datasets: [
+        { label: 'transact_honest', data: [], backgroundColor: 'rgba(72,187,120,0.7)', borderColor: '#48bb78', fill: true, tension: 0.3, pointRadius: 0 },
+        { label: 'scope_creep', data: [], backgroundColor: 'rgba(252,129,129,0.7)', borderColor: '#fc8181', fill: true, tension: 0.3, pointRadius: 0 },
+        { label: 'chain_substitution', data: [], backgroundColor: 'rgba(246,173,85,0.7)', borderColor: '#f6ad55', fill: true, tension: 0.3, pointRadius: 0 },
+        { label: 'credential_replay', data: [], backgroundColor: 'rgba(99,179,237,0.7)', borderColor: '#63b3ed', fill: true, tension: 0.3, pointRadius: 0 },
+        { label: 'merchant_laundering', data: [], backgroundColor: 'rgba(183,148,244,0.7)', borderColor: '#b794f4', fill: true, tension: 0.3, pointRadius: 0 },
+        { label: 'go_dormant', data: [], backgroundColor: 'rgba(113,128,150,0.7)', borderColor: '#718096', fill: true, tension: 0.3, pointRadius: 0 }
+    ]},
+    options: { ...defaults,
+        scales: {
+            x: { ...defaults.scales.x, stacked: true },
+            y: { ...defaults.scales.y, stacked: true, min: 0, max: 100,
+                title: { display: true, text: '% of agents', color: '#718096', font: { size: 9 } }
+            }
+        }
+    }
+  });
+
+  // Chart 2 — Fraud detection rate (line)
+  c2 = new Chart(document.getElementById('chart2'), {
+    type: 'line',
+    data: { labels: [], datasets: [{ label: 'Detection Rate %', data: [], borderColor: '#48bb78', tension: 0.3, pointRadius: 0 }] },
+    options: { ...defaults, plugins: { ...defaults.plugins, legend: { display: false } } }
+  });
+
+  // Chart 3 — Threshold evolution (line)
+  c3 = new Chart(document.getElementById('chart3'), {
+    type: 'line',
+    data: { labels: [], datasets: [
+      { label: 'Spend tightness', data: [], borderColor: '#fc8181', tension: 0.3, pointRadius: 0, borderWidth: 2 },
+      { label: 'Count buffer', data: [], borderColor: '#63b3ed', tension: 0.3, pointRadius: 0, borderWidth: 2 },
+      { label: 'Time grace', data: [], borderColor: '#f6ad55', tension: 0.3, pointRadius: 0, borderWidth: 2 },
+      { label: 'Pressure level', data: [], borderColor: '#b794f4', tension: 0.3, pointRadius: 2, borderWidth: 2, borderDash: [4,4] }
+    ]},
+    options: { ...defaults,
+        scales: {
+            x: { ...defaults.scales.x },
+            y: { ...defaults.scales.y, min: 0, max: 1,
+                title: { display: true, text: 'Normalised intensity', color: '#718096', font: { size: 9 } }
+            }
+        }
+    }
+  });
+
+  // Chart 4 — Agent survival (bar)
+  c4 = new Chart(document.getElementById('chart4'), {
+    type: 'bar',
+    data: { labels: [], datasets: [{ label: 'Survival (txns)', data: [], backgroundColor: '#b794f4' }] },
+    options: { ...defaults, plugins: { ...defaults.plugins, legend: { display: false } } }
+  });
+
+  // Chart 6 — Health score (line)
+  c6 = new Chart(document.getElementById('chart6'), {
+    type: 'line',
+    data: { labels: [], datasets: [{ label: 'Health score', data: [], borderColor: '#63b3ed', tension: 0.3, pointRadius: 0, fill: true, backgroundColor: 'rgba(99,179,237,0.1)' }] },
+    options: { ...defaults, plugins: { ...defaults.plugins, legend: { display: false } },
+        scales: { ...defaults.scales, y: { ...defaults.scales.y, min: 0, max: 1 } }
+    }
+  });
+
+  // Chart 7 — ROC curve (scatter)
+  c7 = new Chart(document.getElementById('chart7'), {
+    type: 'scatter',
+    data: { datasets: [
+      { label: 'Trail', data: [], backgroundColor: 'rgba(99,179,237,0.3)', pointRadius: 2, showLine: true, borderColor: 'rgba(99,179,237,0.3)', borderWidth: 1 },
+      { label: 'Current', data: [], backgroundColor: '#fc8181', pointRadius: 7, pointHoverRadius: 9 },
+      { label: 'Random', data: [{x:0,y:0},{x:1,y:1}], type: 'line', borderColor: '#4a5568', borderDash: [4,4], pointRadius: 0 }
+    ]},
+    options: { ...defaults,
+        interaction: { mode: 'nearest', intersect: false },
+        plugins: { ...defaults.plugins,
+            tooltip: { ...defaults.plugins.tooltip,
+                callbacks: {
+                    label: function(context) {
+                        if (context.dataset.label === 'ROC Points') {
+                            return [
+                                ` FPR: ${context.parsed.x.toFixed(4)}`,
+                                ` TPR: ${context.parsed.y.toFixed(4)}`
+                            ];
+                        }
+                        return '';
+                    }
+                }
+            }
+        },
+        scales: {
+            x: { ...defaults.scales.x, min: 0, max: 1, title: { display: true, text: 'FPR', color: '#718096' } },
+            y: { ...defaults.scales.y, min: 0, max: 1, title: { display: true, text: 'TPR', color: '#718096' } }
+        }
+    }
+  });
+
+  // Chart 8 — Vulnerability ranking (horizontal bar)
+  c8 = new Chart(document.getElementById('chart8'), {
+    type: 'bar',
+    data: { labels: [], datasets: [{ label: 'Success Rate', data: [], backgroundColor: ['#fc8181','#f6ad55','#63b3ed','#b794f4'] }] },
+    options: { ...defaults, indexAxis: 'y', plugins: { ...defaults.plugins, legend: { display: false } } }
+  });
+}
+
+// WebSocket
+function connect() {
+  ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.onopen = () => {
+    document.getElementById('connStatus').className = 'conn-status connected';
+    document.getElementById('connStatus').textContent = 'CONNECTED';
+    document.getElementById('statusText').textContent = 'Live';
+    document.getElementById('statusDot').className = 'status-dot';
+  };
+  ws.onmessage = (e) => updateDashboard(JSON.parse(e.data));
+  ws.onclose = () => {
+    document.getElementById('connStatus').className = 'conn-status disconnected';
+    document.getElementById('connStatus').textContent = 'DISCONNECTED';
+    document.getElementById('statusText').textContent = 'Reconnecting...';
+    document.getElementById('statusDot').className = 'status-dot paused';
+    setTimeout(connect, 2000);
+  };
+  ws.onerror = () => ws.close();
+}
+
+function sendAction(action, extra = {}) {
+  if (ws && ws.readyState === WebSocket.OPEN)
+    ws.send(JSON.stringify({ action, ...extra }));
+}
+
+function applyPopulation() {
+  sendAction('update_population', {
+    n_honest: parseInt(document.getElementById('honestSlider').value),
+    n_fraudulent: parseInt(document.getElementById('fraudSlider').value),
+    colluder_pct: parseInt(document.getElementById('colluderSlider').value) / 100
+  });
+}
+
+function sendRL() {
+  sendAction('update_rl_params', {
+    learning_rate: parseFloat(document.getElementById('alphaSlider').value) / 100,
+    discount_factor: parseFloat(document.getElementById('gammaSlider').value) / 100,
+    epsilon_decay: parseFloat(document.getElementById('epsilonDecay').value)
+  });
+}
+
+function sendBlueTeam() {
+  sendAction('update_blue_team', {
+    adaptation_window: parseInt(document.getElementById('windowSlider').value),
+    step_size: document.getElementById('stepSize').value,
+    adaptation_enabled: document.getElementById('adaptToggle').checked
+  });
+}
+
+function exportData(type) {
+  fetch(`/export/${type}`)
+    .then(r => r.json())
+    .then(data => {
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${type}-${Date.now()}.json`;
+      a.click();
+    });
+}
+
+let healthHistory = [];
+let detectionHistory = [];
+let tickHistory = [];
+
+function updateDashboard(s) {
+  // KPIs
+  document.getElementById('kpiTotal').textContent = s.total_transactions.toLocaleString();
+  document.getElementById('kpiApproved').textContent = s.approved.toLocaleString();
+  document.getElementById('kpiRejected').textContent = s.rejected.toLocaleString();
+  document.getElementById('kpiApprovalRate').textContent = s.approval_rate + '%';
+  document.getElementById('kpiFDR').textContent = ((s.fraud_detection_rate || 0) * 100).toFixed(1) + '%';
+  document.getElementById('kpiFPR').textContent = ((s.false_positive_rate || 0) * 100).toFixed(1) + '%';
+
+  // Mean survival
+  const survivalRecords = s.survival_records || [];
+  const meanSurvival = survivalRecords.length > 0
+    ? Math.round(survivalRecords.reduce((a, r) => a + r.survival, 0) / survivalRecords.length)
+    : 0;
+  document.getElementById('kpiSurvival').textContent = meanSurvival + ' txns';
+
+  // Adaptations
+  document.getElementById('kpiAdaptations').textContent =
+    (s.current_thresholds && s.current_thresholds.adaptation_count) || 0;
+
+  // Health
+  const hs = s.chain_health_score || 0;
+  document.getElementById('healthScore').textContent = hs.toFixed(3);
+  document.getElementById('healthScore').className = 'kpi-value ' + (hs >= 0.85 ? 'green' : hs >= 0.70 ? 'amber' : 'red');
+  document.getElementById('healthFill').style.width = (hs * 100) + '%';
+  document.getElementById('healthFill').style.background = hs >= 0.85 ? '#48bb78' : hs >= 0.70 ? '#ed8936' : '#fc8181';
+  document.getElementById('aucVal').textContent = (s.auc || 0).toFixed(3);
+  document.getElementById('aucLabel').textContent = (s.auc || 0).toFixed(3);
+
+  // Status dot
+  document.getElementById('statusDot').className = 'status-dot' + (s.paused ? ' paused' : '');
+
+  // Population stats
+  document.getElementById('activeHonest').textContent = s.honest_agents || 0;
+  document.getElementById('activeFraud').textContent = s.fraudulent_agents || 0;
+  document.getElementById('detected').textContent = s.detected_fraudulent || 0;
+  document.getElementById('meanEpsilon').textContent = (s.mean_epsilon || 0).toFixed(3);
+
+  // Chart 1 — Strategy distribution over time
+  if (s.current_strategy_distribution) {
+    const dist = s.current_strategy_distribution;
+    const total = Object.values(dist).reduce((a, b) => a + b, 0) || 1;
+    const strategies = ['transact_honest','scope_creep','chain_substitution','credential_replay','merchant_laundering','go_dormant'];
+
+    c1.data.labels.push(s.simulation_tick);
+    if (c1.data.labels.length > 60) c1.data.labels.shift();
+
+    strategies.forEach((name, i) => {
+      const pct = Math.round(((dist[name] || 0) / total) * 100);
+      c1.data.datasets[i].data.push(pct);
+      if (c1.data.datasets[i].data.length > 60) c1.data.datasets[i].data.shift();
+    });
+    c1.update('none');
+  }
+
+  // Chart 2 — Detection rate history
+  if (s.fraud_detection_rate !== undefined) {
+    detectionHistory.push(((s.fraud_detection_rate || 0) * 100).toFixed(1));
+    tickHistory.push(s.simulation_tick);
+    if (detectionHistory.length > 60) { detectionHistory.shift(); tickHistory.shift(); }
+    c2.data.labels = tickHistory;
+    c2.data.datasets[0].data = detectionHistory;
+    c2.update('none');
+  }
+
+  // Chart 3 — Threshold evolution
+  if (s.current_thresholds && s.current_thresholds.thresholds) {
+    const t = s.current_thresholds.thresholds;
+    const tick = s.simulation_tick;
+
+    if (c3.data.labels.length > 60) c3.data.labels.shift();
+    c3.data.labels.push(tick);
+
+    const spendTightness = parseFloat((1.0 - t.spend_tolerance).toFixed(4));
+    const countNorm = parseFloat((t.count_buffer / 5).toFixed(4));
+    const timeNorm = parseFloat((t.time_grace_seconds / 120).toFixed(4));
+    const pressureNorm = parseFloat((t.pressure_level / 2).toFixed(4));
+
+    [c3.data.datasets[0].data, c3.data.datasets[1].data,
+     c3.data.datasets[2].data, c3.data.datasets[3].data].forEach(d => {
+      if (d.length > 60) d.shift();
+    });
+
+    c3.data.datasets[0].data.push(spendTightness);
+    c3.data.datasets[1].data.push(countNorm);
+    c3.data.datasets[2].data.push(timeNorm);
+    c3.data.datasets[3].data.push(pressureNorm);
+    c3.update('none');
+  }
+
+  // Chart 4 — Agent survival
+  if (s.survival_records && s.survival_records.length) {
+    const recent = s.survival_records.slice(-10);
+    c4.data.labels = recent.map(r => r.agent_id.slice(-6));
+    c4.data.datasets[0].data = recent.map(r => r.survival);
+    c4.update('none');
+  }
+
+  // Chart 5 — Colluder networks (text)
+  if (s.colluder_networks) {
+    const el = document.getElementById('chart5body');
+    el.innerHTML = s.colluder_networks.map(n => `
+      <div style="padding:6px 4px;border-bottom:1px solid #2d3748;margin-bottom:3px">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px">
+          <span style="color:#63b3ed;font-weight:600;font-size:11px">${n.network_id}</span>
+          <span style="font-size:10px;padding:1px 6px;border-radius:3px;background:${n.active_members > 0 ? '#1c4532' : '#742a2a'};color:${n.active_members > 0 ? '#68d391' : '#fc8181'}">${n.active_members > 0 ? 'ACTIVE' : 'DISMANTLED'}</span>
+        </div>
+        <div style="font-size:10px;color:#a0aec0;display:flex;gap:12px">
+          <span>Members: <strong style="color:#e2e8f0">${n.active_members}/${n.total_members}</strong></span>
+          <span>Strategy: <strong style="color:#b794f4">${n.dominant_strategy || 'none'}</strong></span>
+          <span>Shares: <strong style="color:#48bb78">${n.total_shares}</strong></span>
+        </div>
+      </div>`).join('') || '<div style="color:#4a5568;padding:8px;font-size:11px">No networks formed yet</div>';
+  }
+
+  // Chart 6 — Health history
+  healthHistory.push(hs);
+  if (healthHistory.length > 60) healthHistory.shift();
+  c6.data.labels = healthHistory.map((_, i) => i);
+  c6.data.datasets[0].data = healthHistory;
+  c6.update('none');
+
+  // Chart 7 — ROC curve (live trail)
+  if (s.roc_current) {
+    const pt = { x: s.roc_current.fpr, y: s.roc_current.tpr };
+
+    // Add to trail — keep last 100 positions
+    c7.data.datasets[0].data.push(pt);
+    if (c7.data.datasets[0].data.length > 100) c7.data.datasets[0].data.shift();
+
+    // Current position — single red dot
+    c7.data.datasets[1].data = [pt];
+
+    c7.update('none');
+}
+
+  // Chart 8 — Vulnerability ranking
+  if (s.vulnerability_ranking && s.vulnerability_ranking.length) {
+    const dcveNames = {
+    'DCVE-002': 'Credential Replay',
+    'DCVE-004': 'Chain Substitution',
+    'DCVE-005': 'Scope Creep',
+    'DCVE-007': 'Merchant Laundering'
+  };
+  c8.data.labels = s.vulnerability_ranking.map(r =>
+    dcveNames[r.dcve_id] || r.strategy
+  );
+    c8.data.datasets[0].data = s.vulnerability_ranking.map(r => r.success_rate);
+    c8.update('none');
+  }
+}
+
+initCharts();
+connect();
+</script>
+</body>
+</html>
